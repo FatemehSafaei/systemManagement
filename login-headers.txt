@@ -1,0 +1,14 @@
+HTTP/1.1 200 
+Content-Length: 305
+Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+Connection: keep-alive
+Content-Type: application/json
+Date: Sat, 28 Nov 2026 19:10:40 GMT
+Expires: 0
+Keep-Alive: timeout=60
+Pragma: no-cache
+Proxy-Connection: keep-alive
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+X-Xss-Protection: 0
+

@@ -12,6 +12,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
+import java.time.Instant;
+
 @Entity
 @Table(name = "users")
 public class AppUser {
@@ -63,6 +65,12 @@ public class AppUser {
 
     @Column(name = "avatar_key", length = 32)
     private String avatarKey = "fox";
+
+    @Column(name = "reset_token", length = 64, unique = true)
+    private String resetToken;
+
+    @Column(name = "reset_token_expires")
+    private Instant resetTokenExpires;
 
     public Long getId() {
         return id;
@@ -178,5 +186,21 @@ public class AppUser {
 
     public void setAvatarKey(String avatarKey) {
         this.avatarKey = avatarKey;
+    }
+
+    public String getResetToken() {
+        return resetToken;
+    }
+
+    public void setResetToken(String resetToken) {
+        this.resetToken = resetToken;
+    }
+
+    public Instant getResetTokenExpires() {
+        return resetTokenExpires;
+    }
+
+    public void setResetTokenExpires(Instant resetTokenExpires) {
+        this.resetTokenExpires = resetTokenExpires;
     }
 }

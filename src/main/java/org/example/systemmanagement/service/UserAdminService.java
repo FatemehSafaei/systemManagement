@@ -5,6 +5,7 @@ import org.example.systemmanagement.domain.UserRole;
 import org.example.systemmanagement.exception.ApiException;
 import org.example.systemmanagement.repository.AppUserRepository;
 import org.example.systemmanagement.web.dto.CreateUserRequest;
+import org.example.systemmanagement.web.dto.ResetPasswordRequest;
 import org.example.systemmanagement.web.dto.UserSummaryResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -12,16 +13,23 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class UserAdminService {
 
     private final AppUserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final NotificationService notificationService;
 
-    public UserAdminService(AppUserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserAdminService(
+            AppUserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            NotificationService notificationService
+    ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.notificationService = notificationService;
     }
 
     @Transactional(readOnly = true)
@@ -74,6 +82,27 @@ public class UserAdminService {
         }
 
         return UserSummaryResponse.from(userRepository.save(user));
+    }
+
+    @Transactional
+    public Map<String, String> resetPassword(Long userId, ResetPasswordRequest request) {
+        AppUser user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
+        if (!user.isActive()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Account is not active");
+        }
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
+        notificationService.notify(
+                user,
+                "رمز عبور تغییر کرد",
+                "رمز عبور حساب شما توسط منابع انسانی / ادمین به‌روز شد. با رمز جدید وارد شوید.",
+                null
+        );
+        return Map.of(
+                "status", "ok",
+                "message", "رمز عبور برای «" + user.getUsername() + "» تغییر کرد"
+        );
     }
 
     private static String blankToNull(String value) {

@@ -1,6 +1,8 @@
 package org.example.systemmanagement.exception;
 
 import jakarta.validation.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -26,6 +28,8 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     @ExceptionHandler(ApiException.class)
     public ProblemDetail handleApiException(ApiException ex) {
         return problem(ex.getStatus(), ex.getMessage(), null);
@@ -38,7 +42,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({BadCredentialsException.class})
     public ProblemDetail handleBadCredentials(BadCredentialsException ex) {
-        return problem(HttpStatus.UNAUTHORIZED, "Invalid username or password", null);
+        return problem(HttpStatus.UNAUTHORIZED, "نام کاربری یا رمز عبور اشتباه است", null);
     }
 
     @ExceptionHandler(DisabledException.class)
@@ -114,6 +118,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGeneric(Exception ex) {
+        log.error("Unhandled exception: {}", ex.toString(), ex);
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error", null);
     }
 

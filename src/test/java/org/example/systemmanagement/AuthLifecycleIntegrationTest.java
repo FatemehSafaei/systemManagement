@@ -74,6 +74,7 @@ class AuthLifecycleIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id==" + managerId + ")]").exists());
 
+        String nationalId = String.format("%010d", Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 1_000_000_0000L));
         MvcResult result = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -82,21 +83,24 @@ class AuthLifecycleIntegrationTest {
                                   "password":"Password123!",
                                   "fullName":"New Joiner",
                                   "email":"%s@example.com",
+                                  "nationalId":"%s",
                                   "department":"Engineering",
                                   "managerId":%d
                                 }
-                                """.formatted(username, username, managerId)))
+                                """.formatted(username, username, nationalId, managerId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("EMPLOYEE"))
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
                 .andExpect(jsonPath("$.annualBalance").value(26))
+                .andExpect(jsonPath("$.nationalId").value(nationalId))
                 .andReturn();
 
         String token = objectMapper.readTree(result.getResponse().getContentAsString()).get("accessToken").asText();
         mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value(username))
-                .andExpect(jsonPath("$.role").value("EMPLOYEE"));
+                .andExpect(jsonPath("$.role").value("EMPLOYEE"))
+                .andExpect(jsonPath("$.nationalId").value(nationalId));
     }
 
     @Test
@@ -140,6 +144,51 @@ class AuthLifecycleIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode arr = objectMapper.readTree(notifs.getResponse().getContentAsString());
-        assertThat(arr.toString()).contains("Password reset request");
+        assertThat(arr.toString()).contains("درخواست بازیابی رمز");
+    }
+
+    @Test
+    void forgotPasswordExposesResetLinkWhenMailDisabled() throws Exception {
+        String employeeUsername = "rst_" + UUID.randomUUID().toString().substring(0, 8);
+        AppUser employee = new AppUser();
+        employee.setUsername(employeeUsername);
+        employee.setFullName("Reset User");
+        employee.setEmail(employeeUsername + "@example.com");
+        employee.setNationalId(("4" + UUID.randomUUID().toString().replace("-", "")).substring(0, 10));
+        employee.setPasswordHash(passwordEncoder.encode("Password123!"));
+        employee.setRole(UserRole.EMPLOYEE);
+        employee.setManager(userRepository.findById(managerId).orElseThrow());
+        employee.setAnnualBalance(26);
+        employee.setActive(true);
+        userRepository.save(employee);
+
+        MvcResult forgot = mockMvc.perform(post("/api/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"usernameOrEmail":"%s"}
+                                """.formatted(employeeUsername)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"))
+                .andExpect(jsonPath("$.resetLink").isNotEmpty())
+                .andReturn();
+
+        String resetLink = objectMapper.readTree(forgot.getResponse().getContentAsString()).get("resetLink").asText();
+        String token = resetLink.substring(resetLink.indexOf("resetToken=") + "resetToken=".length());
+
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"token":"%s","newPassword":"NewPass123!"}
+                                """.formatted(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"%s","password":"NewPass123!"}
+                                """.formatted(employeeUsername)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty());
     }
 }

@@ -18,6 +18,10 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
     boolean existsByNationalId(String nationalId);
 
+    Optional<AppUser> findByNationalId(String nationalId);
+
+    Optional<AppUser> findByResetToken(String resetToken);
+
     List<AppUser> findByManagerIdAndRole(Long managerId, UserRole role);
 
     List<AppUser> findByRole(UserRole role);

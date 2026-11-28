@@ -10,6 +10,8 @@ public record LoginResponse(
         int annualBalance,
         String email,
         String department,
+        String jobTitle,
+        String nationalId,
         String theme,
         String avatarKey,
         String avatarColor

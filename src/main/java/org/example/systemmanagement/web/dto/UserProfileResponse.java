@@ -7,7 +7,9 @@ public record UserProfileResponse(
         String role,
         int annualBalance,
         String department,
+        String jobTitle,
         String email,
+        String nationalId,
         String theme,
         String avatarKey,
         String avatarColor

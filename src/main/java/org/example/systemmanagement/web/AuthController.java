@@ -1,8 +1,10 @@
 package org.example.systemmanagement.web;
 
 import jakarta.validation.Valid;
+import org.example.systemmanagement.exception.ApiException;
 import org.example.systemmanagement.security.UserPrincipal;
 import org.example.systemmanagement.service.AuthService;
+import org.example.systemmanagement.web.dto.ConfirmResetPasswordRequest;
 import org.example.systemmanagement.web.dto.ForgotPasswordRequest;
 import org.example.systemmanagement.web.dto.LoginRequest;
 import org.example.systemmanagement.web.dto.LoginResponse;
@@ -10,6 +12,7 @@ import org.example.systemmanagement.web.dto.SelfRegisterRequest;
 import org.example.systemmanagement.web.dto.UpdateProfileRequest;
 import org.example.systemmanagement.web.dto.UserProfileResponse;
 import org.example.systemmanagement.web.dto.UserSummaryResponse;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -46,6 +49,11 @@ public class AuthController {
         return authService.forgotPassword(request);
     }
 
+    @PostMapping("/reset-password")
+    public Map<String, String> resetPassword(@Valid @RequestBody ConfirmResetPasswordRequest request) {
+        return authService.confirmResetPassword(request);
+    }
+
     @GetMapping("/managers")
     public List<UserSummaryResponse> managers() {
         return authService.listPublicManagers();
@@ -66,6 +74,9 @@ public class AuthController {
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody UpdateProfileRequest request
     ) {
+        if (principal == null) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
         return authService.updateProfile(principal.getId(), request);
     }
 }
