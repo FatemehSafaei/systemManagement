@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>سامانه مرخصی</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css?v=jalali-secure-1" />
+  <script src="https://cdn.jsdelivr.net/npm/jalaali-js@1.2.3/dist/jalaali.js"></script>
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <section id="authView" class="auth-screen">
+    <div class="auth-shell">
+      <aside class="auth-hero">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg>
+        </div>
+        <p class="eyebrow">Leave Management</p>
+        <h1>سامانه مدیریت مرخصی</h1>
+        <p class="auth-lead">درخواست، تأیید و گزارش‌گیری مرخصی در یک پنل سازمانی یکپارچه.</p>
+      </aside>
+
+      <div class="auth-card">
+        <div id="loginPanel" class="auth-panel">
+          <h2>ورود به حساب</h2>
+          <p class="hint">با نام کاربری و رمز عبور خود وارد شوید.</p>
+          <form id="loginForm" class="form-grid">
+            <label>نام کاربری
+              <input name="username" required autocomplete="username" placeholder="مثلاً emp01" />
+            </label>
+            <label>رمز عبور
+              <input name="password" type="password" required autocomplete="current-password" minlength="8" />
+            </label>
+            <button type="submit" class="btn-primary btn-block" id="loginSubmitBtn">ورود</button>
+          </form>
+          <div class="auth-links">
+            <button type="button" class="linkish" id="showForgotBtn">فراموشی رمز عبور</button>
+            <button type="button" class="linkish" id="showRegisterBtn">ثبت‌نام کارمند جدید</button>
+          </div>
+          <p id="loginError" class="error"></p>
+        </div>
+
+        <div id="registerPanel" class="auth-panel hidden">
+          <h2>ثبت‌نام کارمند</h2>
+          <p class="hint">پس از ثبت‌نام، به‌صورت خودکار وارد داشبورد می‌شوید.</p>
+          <form id="signupForm" class="form-grid">
+            <label>نام کامل<input name="fullName" required maxlength="120" /></label>
+            <label>نام کاربری<input name="username" required maxlength="64" autocomplete="username" /></label>
+            <label>ایمیل<input name="email" type="email" required maxlength="120" autocomplete="email" /></label>
+            <label>دپارتمان
+              <select name="department" id="signupDepartment" required>
+                <option value="">انتخاب کنید</option>
+              </select>
+            </label>
+            <label>مدیر مستقیم
+              <select name="managerId" id="signupManager" required>
+                <option value="">انتخاب کنید</option>
+              </select>
+            </label>
+            <label>رمز عبور<input name="password" type="password" required minlength="8" autocomplete="new-password" /></label>
+            <button type="submit" class="btn-primary btn-block" id="signupSubmitBtn">ایجاد حساب و ورود</button>
+          </form>
+          <div class="auth-links">
+            <button type="button" class="linkish" id="backToLoginFromRegister">بازگشت به ورود</button>
+          </div>
+          <p id="registerError" class="error"></p>
+        </div>
+
+        <div id="forgotPanel" class="auth-panel hidden">
+          <h2>بازیابی رمز عبور</h2>
+          <p class="hint">نام کاربری یا ایمیل را وارد کنید تا به HR/Admin اطلاع داده شود.</p>
+          <form id="forgotForm" class="form-grid">
+            <label>نام کاربری یا ایمیل
+              <input name="usernameOrEmail" required maxlength="120" />
+            </label>
+            <button type="submit" class="btn-primary btn-block" id="forgotSubmitBtn">ارسال درخواست</button>
+          </form>
+          <div class="auth-links">
+            <button type="button" class="linkish" id="backToLoginFromForgot">بازگشت به ورود</button>
+          </div>
+          <p id="forgotMessage" class="hint"></p>
+          <p id="forgotError" class="error"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg>
+        </span>
+        <div class="brand-text">
+          <p class="eyebrow">System Management</p>
+          <strong>سامانه مرخصی</strong>
+        </div>
+        <button type="button" id="sidebarToggle" class="sidebar-toggle" title="باز/بسته کردن منو" aria-label="باز و بسته کردن منو">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+      </div>
+      <nav id="sideNav" class="side-nav"></nav>
+      <div class="sidebar-foot">
+        <div class="user-profile">
+          <div id="sideAvatar" class="avatar avatar-lg"></div>
+          <div class="user-meta">
+            <strong id="sideUserName">—</strong>
+            <span id="sideUserRole" class="role-pill">—</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-text">
+          <button type="button" id="sidebarOpenBtn" class="icon-btn sidebar-open-btn" title="نمایش منو" aria-label="نمایش منو">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <nav class="breadcrumb" aria-label="breadcrumb">
+            <span>خانه</span>
+            <span class="sep">/</span>
+            <span id="breadcrumbCurrent">داشبورد</span>
+          </nav>
+          <h1 id="viewTitle">داشبورد</h1>
+        </div>
+        <div class="top-actions">
+          <div class="notif-wrap">
+            <button id="notifBtn" type="button" class="icon-btn" title="اعلان‌ها" aria-label="اعلان‌ها">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              <span id="notifBadge" class="notif-badge hidden">0</span>
+            </button>
+            <div id="notifPanel" class="notif-panel hidden"></div>
+          </div>
+
+          <div class="profile-wrap">
+            <button id="profileBtn" type="button" class="profile-trigger" aria-haspopup="menu" aria-expanded="false">
+              <div id="topAvatar" class="avatar"></div>
+              <div class="profile-trigger-text">
+                <strong id="topUserName">—</strong>
+                <span id="topUserRole">—</span>
+              </div>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="profileMenu" class="profile-menu hidden" role="menu">
+              <div class="profile-menu-head">
+                <div id="menuAvatar" class="avatar avatar-lg"></div>
+                <div>
+                  <strong id="menuUserName">—</strong>
+                  <div id="menuUserRole" class="role-pill">—</div>
+                  <p id="menuUserEmail" class="hint">—</p>
+                </div>
+              </div>
+              <div class="profile-menu-section">
+                <p class="menu-label">آواتار</p>
+                <div class="avatar-picker" id="avatarPicker"></div>
+              </div>
+              <div class="profile-menu-section">
+                <p class="menu-label">تم نمایش</p>
+                <div class="theme-switch" id="themeSwitch">
+                  <button type="button" class="theme-btn" data-theme="frost" title="آبی روشن">
+                    <span class="theme-swatch frost"></span>
+                    <span>یخ‌آبی</span>
+                  </button>
+                  <button type="button" class="theme-btn" data-theme="dark" title="تیره">
+                    <span class="theme-swatch dark"></span>
+                    <span>تیره</span>
+                  </button>
+                  <button type="button" class="theme-btn" data-theme="pastel" title="پاستلی">
+                    <span class="theme-swatch pastel"></span>
+                    <span>پاستلی</span>
+                  </button>
+                  <button type="button" class="theme-btn" data-theme="cream" title="کرم">
+                    <span class="theme-swatch cream"></span>
+                    <span>کرم</span>
+                  </button>
+                  <button type="button" class="theme-btn" data-theme="green" title="سبز">
+                    <span class="theme-swatch green"></span>
+                    <span>سبز</span>
+                  </button>
+                  <button type="button" class="theme-btn" data-theme="ocean" title="اقیانوس">
+                    <span class="theme-swatch ocean"></span>
+                    <span>اقیانوس</span>
+                  </button>
+                </div>
+              </div>
+              <button type="button" class="profile-menu-item logout-quiet" id="logoutBtn" role="menuitem">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+                خروج
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+        <section id="view-emp-dashboard" class="view hidden">
+          <div class="stat-grid">
+            <article class="metric-card available"><h3>مانده قابل استفاده</h3><p id="statAvailable">0</p></article>
+            <article class="metric-card pending"><h3>رزرو شده</h3><p id="statPending">0</p></article>
+            <article class="metric-card used"><h3>مصرف‌شده</h3><p id="statUsed">0</p></article>
+            <article class="metric-card count"><h3>درخواست‌های باز</h3><p id="statOpen">0</p></article>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>خلاصه وضعیت</h2></div>
+            <p class="hint">از منوی کناری می‌توانید درخواست جدید ثبت کنید یا تاریخچه را ببینید.</p>
+            <div id="empDashRecent" class="list"></div>
+          </div>
+        </section>
+
+        <section id="view-mgr-dashboard" class="view hidden">
+          <div class="stat-grid">
+            <article class="metric-card pending"><h3>در انتظار تأیید</h3><p id="mgrDashPending">0</p></article>
+            <article class="metric-card count"><h3>اعلان‌های خوانده‌نشده</h3><p id="mgrDashNotifs">0</p></article>
+            <article class="metric-card available"><h3>تقویم تیم</h3><p class="metric-note">بازه ۳۰ روز</p></article>
+            <article class="metric-card used"><h3>گزارش تیم</h3><p class="metric-note">آماده</p></article>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>داشبورد مدیر</h2></div>
+            <p class="hint">از اینجا به صف تأیید، تقویم هم‌پوشانی و گزارش تیم بروید.</p>
+            <div class="quick-actions">
+              <button type="button" class="btn-primary" data-goto="mgr-approvals">صف تأیید</button>
+              <button type="button" class="btn-secondary" data-goto="mgr-calendar">تقویم تیم</button>
+              <button type="button" class="btn-secondary" data-goto="mgr-reports">گزارش تیم</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-hr-dashboard" class="view hidden">
+          <div class="stat-grid">
+            <article class="metric-card pending"><h3>صف تأیید HR</h3><p id="hrDashPending">0</p></article>
+            <article class="metric-card count"><h3>کاربران سازمان</h3><p id="hrDashUsers">0</p></article>
+            <article class="metric-card available"><h3>اعلان‌ها</h3><p id="hrDashNotifs">0</p></article>
+            <article class="metric-card used"><h3>گزارش سازمان</h3><p class="metric-note">CSV آماده</p></article>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>داشبورد منابع انسانی</h2></div>
+            <p class="hint">خلاصه وضعیت سازمان؛ برای جزئیات از منوی کناری استفاده کنید.</p>
+            <div class="quick-actions">
+              <button type="button" class="btn-primary" data-goto="hr-queue">صف تأیید HR</button>
+              <button type="button" class="btn-secondary" data-goto="hr-reports">گزارش و CSV</button>
+              <button type="button" class="btn-secondary" data-goto="hr-users">مدیریت کاربران</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-admin-dashboard" class="view hidden">
+          <div class="stat-grid">
+            <article class="metric-card count"><h3>کاربران</h3><p id="adminDashUsers">0</p></article>
+            <article class="metric-card available"><h3>اعلان‌ها</h3><p id="adminDashNotifs">0</p></article>
+            <article class="metric-card pending"><h3>گزارش سازمان</h3><p class="metric-note">کامل</p></article>
+            <article class="metric-card used"><h3>ثبت کاربر</h3><p class="metric-note">فعال</p></article>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>داشبورد ادمین</h2></div>
+            <p class="hint">نظارت کلی سازمان و مدیریت کاربران از اینجا شروع می‌شود.</p>
+            <div class="quick-actions">
+              <button type="button" class="btn-primary" data-goto="hr-reports">گزارش سازمان</button>
+              <button type="button" class="btn-secondary" data-goto="hr-users">مدیریت کاربران</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-emp-request" class="view hidden">
+          <div class="panel">
+            <div class="panel-head"><h2>درخواست مرخصی</h2></div>
+            <form id="leaveForm" class="form-grid">
+              <label>نوع
+                <select name="leaveType" id="leaveType">
+                  <option value="ANNUAL">استحقاقی</option>
+                  <option value="HALF_DAY">نیم‌روز</option>
+                  <option value="HOURLY">ساعتی</option>
+                  <option value="SICK">استعلاجی</option>
+                  <option value="UNPAID">بدون حقوق</option>
+                </select>
+              </label>
+              <div class="row-2">
+                <label>از تاریخ (شمسی)
+                  <input name="fromDate" id="fromDate" class="js-g-date" type="hidden" required />
+                  <div class="jalali-box" data-for="fromDate"></div>
+                </label>
+                <label>تا تاریخ (شمسی)
+                  <input name="toDate" id="toDate" class="js-g-date" type="hidden" required />
+                  <div class="jalali-box" data-for="toDate"></div>
+                </label>
+              </div>
+              <p class="hint">روزهای کاری: <strong id="daysPreview">0</strong></p>
+              <div class="row-2" id="timeRow">
+                <label>از ساعت<input name="fromTime" type="time" /></label>
+                <label>تا ساعت<input name="toTime" type="time" /></label>
+              </div>
+              <label>دلیل<textarea name="reason" rows="3"></textarea></label>
+              <button type="submit" class="btn-primary">ارسال درخواست</button>
+            </form>
+          </div>
+        </section>
+
+        <section id="view-emp-history" class="view hidden">
+          <div class="panel">
+            <div class="panel-head"><h2>تاریخچه و لغو</h2></div>
+            <div id="empHistoryList" class="list"></div>
+          </div>
+        </section>
+
+        <section id="view-mgr-approvals" class="view hidden">
+          <div class="panel">
+            <div class="panel-head"><h2>صف تأیید تیم</h2></div>
+            <div id="mgrApprovalsList" class="list"></div>
+          </div>
+        </section>
+
+        <section id="view-mgr-calendar" class="view hidden">
+          <div class="panel">
+            <div class="panel-head"><h2>تقویم / هم‌پوشانی تیم</h2></div>
+            <form id="calendarForm" class="toolbar-form">
+              <div class="row-2">
+                <label>از (شمسی)
+                  <input type="hidden" name="from" id="calFrom" class="js-g-date" required />
+                  <div class="jalali-box" data-for="calFrom"></div>
+                </label>
+                <label>تا (شمسی)
+                  <input type="hidden" name="to" id="calTo" class="js-g-date" required />
+                  <div class="jalali-box" data-for="calTo"></div>
+                </label>
+              </div>
+              <button type="submit" class="btn-primary">نمایش</button>
+            </form>
+            <p id="calendarStatus" class="hint"></p>
+            <div id="mgrCalendarList" class="list"></div>
+          </div>
+        </section>
+
+        <section id="view-mgr-reports" class="view hidden">
+          <div id="mgrReportsMount"></div>
+        </section>
+
+        <section id="view-hr-reports" class="view hidden">
+          <div id="hrReportsMount"></div>
+        </section>
+
+        <section id="view-hr-users" class="view hidden">
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-head"><h2>ثبت کاربر جدید</h2></div>
+              <form id="registerForm" class="form-grid">
+                <label>نام کاربری<input name="username" required /></label>
+                <label>رمز عبور<input name="password" type="password" required minlength="8" /></label>
+                <label>نام کامل<input name="fullName" required /></label>
+                <label>کد ملی<input name="nationalId" maxlength="10" /></label>
+                <label>نقش
+                  <select name="role" id="regRole">
+                    <option value="EMPLOYEE">EMPLOYEE</option>
+                    <option value="MANAGER">MANAGER</option>
+                    <option value="HR">HR</option>
+                    <option value="ADMIN">ADMIN</option>
+                  </select>
+                </label>
+                <label>دپارتمان<input name="department" /></label>
+                <label>سمت<input name="jobTitle" /></label>
+                <label>ایمیل<input name="email" type="email" /></label>
+                <label>مانده مرخصی اولیه<input name="annualBalance" type="number" min="0" value="26" /></label>
+                <label id="managerSelectWrap">مدیر مستقیم
+                  <select name="managerId" id="regManager"><option value="">—</option></select>
+                </label>
+                <button type="submit" class="btn-primary">ثبت کاربر</button>
+              </form>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h2>کاربران موجود</h2></div>
+              <div id="usersList" class="list"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-hr-queue" class="view hidden">
+          <div class="panel">
+            <div class="panel-head"><h2>صف تأیید منابع انسانی</h2></div>
+            <div id="hrQueueList" class="list"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <template id="reportsPanelTemplate">
+    <div class="reports-page">
+      <div class="stat-grid reports-metrics">
+        <article class="metric-card count"><h3>کل درخواست‌ها</h3><p class="js-metric-total">0</p></article>
+        <article class="metric-card pending"><h3>در انتظار تأیید</h3><p class="js-metric-pending">0</p></article>
+        <article class="metric-card available"><h3>تأیید شده</h3><p class="js-metric-approved">0</p></article>
+        <article class="metric-card used"><h3>رد شده</h3><p class="js-metric-rejected">0</p></article>
+      </div>
+
+      <div class="panel reports-panel">
+        <div class="panel-head reports-head">
+          <div>
+            <h2>گزارش مرخصی</h2>
+            <p class="hint js-report-status">در حال آماده‌سازی...</p>
+          </div>
+          <div>
+            <button type="button" class="btn-secondary js-report-export" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              خروجی CSV
+            </button>
+            <p class="export-hint">CSV = فایل جدولی برای باز کردن در Excel</p>
+          </div>
+        </div>
+
+        <div class="filter-toolbar">
+          <div class="chip-row js-chip-row">
+            <button type="button" class="chip js-chip" data-chip="this-month">این ماه</button>
+            <button type="button" class="chip js-chip" data-chip="all-dept">همه دپارتمان‌ها</button>
+            <button type="button" class="chip js-chip" data-chip="pending">فقط در انتظار</button>
+            <button type="button" class="chip js-chip" data-chip="approved">تأیید شده</button>
+            <button type="button" class="chip js-chip" data-chip="clear">پاک کردن فیلتر</button>
+          </div>
+          <form class="filter-fields js-report-form">
+            <label>از تاریخ (شمسی)
+              <input type="hidden" name="fromDate" class="js-from js-g-date" />
+              <div class="jalali-box" data-for-auto="fromDate"></div>
+            </label>
+            <label>تا تاریخ (شمسی)
+              <input type="hidden" name="toDate" class="js-to js-g-date" />
+              <div class="jalali-box" data-for-auto="toDate"></div>
+            </label>
+            <label>دپارتمان
+              <select name="department" class="js-report-department"><option value="">همه</option></select>
+            </label>
+            <label>وضعیت
+              <select name="status" class="js-status">
+                <option value="">همه</option>
+                <option value="PENDING_MANAGER">در انتظار مدیر</option>
+                <option value="PENDING_HR">در انتظار HR</option>
+                <option value="INFO_REQUIRED">نیاز به اطلاعات</option>
+                <option value="APPROVED">تأیید شده</option>
+                <option value="REJECTED">رد شده</option>
+                <option value="CANCELLED">لغو شده</option>
+              </select>
+            </label>
+            <label>کارمند
+              <select name="employeeId" class="js-report-employee"><option value="">همه</option></select>
+            </label>
+            <button type="submit" class="btn-primary js-report-search">اعمال فیلتر</button>
+          </form>
+        </div>
+
+        <div class="table-shell">
+          <div class="js-report-loading loading-overlay hidden">
+            <div class="spinner" aria-hidden="true"></div>
+            <span>در حال بارگذاری...</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table js-report-table">
+              <thead>
+                <tr>
+                  <th>شناسه</th>
+                  <th>کارمند</th>
+                  <th>دپارتمان</th>
+                  <th>نوع</th>
+                  <th>از</th>
+                  <th>تا</th>
+                  <th>روز</th>
+                  <th>وضعیت</th>
+                  <th>دلیل</th>
+                  <th>عملیات</th>
+                </tr>
+              </thead>
+              <tbody class="js-report-body"></tbody>
+            </table>
+          </div>
+          <div class="table-footer">
+            <div class="pager-meta">
+              <p class="hint js-page-info">—</p>
+              <label class="page-size-label">در هر صفحه
+                <select class="js-page-size">
+                  <option value="5">5</option>
+                  <option value="10" selected>10</option>
+                  <option value="20">20</option>
+                </select>
+              </label>
+            </div>
+            <div class="pager">
+              <button type="button" class="btn-ghost js-prev-page" disabled>قبلی</button>
+              <div class="js-page-numbers page-numbers"></div>
+              <button type="button" class="btn-ghost js-next-page" disabled>بعدی</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <div id="rejectModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="decisionModalTitle">رد درخواست</h2>
+        <button type="button" class="icon-btn" id="closeRejectModalBtn" aria-label="بستن">×</button>
+      </div>
+      <form id="rejectForm">
+        <input type="hidden" id="rejectRequestId" />
+        <input type="hidden" id="rejectKind" />
+        <label>توضیح (الزامی)<textarea id="rejectComment" rows="3" required></textarea></label>
+        <button type="submit" id="decisionSubmitBtn" class="btn-danger">ثبت</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=jalali-secure-1"></script>
+</body>
+</html>

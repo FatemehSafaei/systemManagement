@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
@@ -30,29 +31,34 @@ public class LeaveService {
     private static final Set<LeaveStatus> ACTIVE_STATUSES = EnumSet.of(
             LeaveStatus.PENDING_MANAGER,
             LeaveStatus.PENDING_HR,
+            LeaveStatus.INFO_REQUIRED,
             LeaveStatus.APPROVED
     );
 
     private static final Set<LeaveStatus> PENDING_STATUSES = EnumSet.of(
             LeaveStatus.PENDING_MANAGER,
-            LeaveStatus.PENDING_HR
+            LeaveStatus.PENDING_HR,
+            LeaveStatus.INFO_REQUIRED
     );
 
     private final LeaveRequestRepository leaveRequestRepository;
     private final AppUserRepository userRepository;
     private final LeaveAuditEventRepository auditEventRepository;
     private final WorkingDaysCalculator workingDaysCalculator;
+    private final NotificationService notificationService;
 
     public LeaveService(
             LeaveRequestRepository leaveRequestRepository,
             AppUserRepository userRepository,
             LeaveAuditEventRepository auditEventRepository,
-            WorkingDaysCalculator workingDaysCalculator
+            WorkingDaysCalculator workingDaysCalculator,
+            NotificationService notificationService
     ) {
         this.leaveRequestRepository = leaveRequestRepository;
         this.userRepository = userRepository;
         this.auditEventRepository = auditEventRepository;
         this.workingDaysCalculator = workingDaysCalculator;
+        this.notificationService = notificationService;
     }
 
     @Transactional(readOnly = true)
@@ -147,6 +153,12 @@ public class LeaveService {
 
         recordAudit(request, employee, LeaveAuditAction.SUBMITTED, null, LeaveStatus.PENDING_MANAGER,
                 "Reserved " + days + " working day(s)");
+        notificationService.notify(
+                employee.getManager(),
+                "New leave request",
+                employee.getFullName() + " submitted a " + dto.leaveType() + " request (#" + request.getId() + ")",
+                request
+        );
         return toResponse(request);
     }
 
@@ -156,14 +168,88 @@ public class LeaveService {
         if (!request.getEmployee().getId().equals(employeeId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Not allowed to cancel this request");
         }
-        if (!PENDING_STATUSES.contains(request.getStatus())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending requests can be cancelled");
-        }
+
         LeaveStatus from = request.getStatus();
-        request.setStatus(LeaveStatus.CANCELLED);
+        if (PENDING_STATUSES.contains(from)) {
+            request.setStatus(LeaveStatus.CANCELLED);
+            leaveRequestRepository.save(request);
+            recordAudit(request, request.getEmployee(), LeaveAuditAction.CANCELLED, from, LeaveStatus.CANCELLED,
+                    "Reservation released");
+            if (request.getEmployee().getManager() != null) {
+                notificationService.notify(
+                        request.getEmployee().getManager(),
+                        "Leave request cancelled",
+                        request.getEmployee().getFullName() + " cancelled pending request #" + request.getId(),
+                        request
+                );
+            }
+            return toResponse(request);
+        }
+
+        if (from == LeaveStatus.APPROVED) {
+            return cancelApprovedBeforeStart(request, request.getEmployee());
+        }
+
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending or future approved requests can be cancelled");
+    }
+
+    @Transactional
+    public LeaveRequestResponse requestMoreInfo(Long requestId, Long managerId, String note) {
+        LeaveRequest request = requireRequest(requestId);
+        AppUser manager = requireUser(managerId);
+        assertManagerOwnsRequest(request, manager);
+        if (request.getStatus() != LeaveStatus.PENDING_MANAGER) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending manager requests can ask for more info");
+        }
+        if (note == null || note.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Info request comment is required");
+        }
+
+        LeaveStatus from = request.getStatus();
+        request.setStatus(LeaveStatus.INFO_REQUIRED);
+        request.setDecidedBy(manager);
+        request.setDecisionNote(note.trim());
+        request.setDecidedAt(LocalDateTime.now());
         leaveRequestRepository.save(request);
-        recordAudit(request, request.getEmployee(), LeaveAuditAction.CANCELLED, from, LeaveStatus.CANCELLED,
-                "Reservation released");
+        recordAudit(request, manager, LeaveAuditAction.INFO_REQUESTED, from, LeaveStatus.INFO_REQUIRED, note.trim());
+        notificationService.notify(
+                request.getEmployee(),
+                "More information required",
+                "Manager requested more info on leave #" + request.getId() + ": " + note.trim(),
+                request
+        );
+        return toResponse(request);
+    }
+
+    @Transactional
+    public LeaveRequestResponse provideMoreInfo(Long requestId, Long employeeId, String responseNote) {
+        LeaveRequest request = requireRequest(requestId);
+        if (!request.getEmployee().getId().equals(employeeId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Not allowed to update this request");
+        }
+        if (request.getStatus() != LeaveStatus.INFO_REQUIRED) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Request is not waiting for more information");
+        }
+        if (responseNote == null || responseNote.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Response note is required");
+        }
+
+        LeaveStatus from = request.getStatus();
+        String combined = (request.getReason() == null ? "" : request.getReason() + " | ")
+                + "Employee reply: " + responseNote.trim();
+        request.setReason(combined.length() > 1000 ? combined.substring(0, 1000) : combined);
+        request.setStatus(LeaveStatus.PENDING_MANAGER);
+        leaveRequestRepository.save(request);
+        recordAudit(request, request.getEmployee(), LeaveAuditAction.INFO_PROVIDED, from,
+                LeaveStatus.PENDING_MANAGER, responseNote.trim());
+        if (request.getEmployee().getManager() != null) {
+            notificationService.notify(
+                    request.getEmployee().getManager(),
+                    "Leave info updated",
+                    request.getEmployee().getFullName() + " replied on leave #" + request.getId(),
+                    request
+            );
+        }
         return toResponse(request);
     }
 
@@ -196,6 +282,23 @@ public class LeaveService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<LeaveRequestResponse> teamCalendar(Long managerId, LocalDate from, LocalDate to) {
+        AppUser manager = requireUser(managerId);
+        if (manager.getRole() != UserRole.MANAGER) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only managers can view team calendar");
+        }
+        if (from == null || to == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "from and to dates are required");
+        }
+        if (to.isBefore(from)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "to must be on or after from");
+        }
+        return leaveRequestRepository.findTeamCalendar(managerId, ACTIVE_STATUSES, from, to).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
     @Transactional
     public LeaveRequestResponse approveByManager(Long requestId, Long managerId, String note) {
         LeaveRequest request = requireRequest(requestId);
@@ -213,6 +316,12 @@ public class LeaveService {
             request.setDecidedAt(LocalDateTime.now());
             leaveRequestRepository.save(request);
             recordAudit(request, manager, LeaveAuditAction.MANAGER_APPROVED, from, LeaveStatus.PENDING_HR, note);
+            notificationService.notify(
+                    request.getEmployee(),
+                    "Leave forwarded to HR",
+                    "Request #" + request.getId() + " was approved by manager and sent to HR",
+                    request
+            );
             return toResponse(request);
         }
         return finalizeApproved(request, manager, note, LeaveAuditAction.MANAGER_APPROVED, from);
@@ -235,6 +344,12 @@ public class LeaveService {
         request.setDecidedAt(LocalDateTime.now());
         leaveRequestRepository.save(request);
         recordAudit(request, manager, LeaveAuditAction.MANAGER_REJECTED, from, LeaveStatus.REJECTED, note.trim());
+        notificationService.notify(
+                request.getEmployee(),
+                "Leave rejected",
+                "Request #" + request.getId() + " was rejected: " + note.trim(),
+                request
+        );
         return toResponse(request);
     }
 
@@ -270,6 +385,46 @@ public class LeaveService {
         request.setDecidedAt(LocalDateTime.now());
         leaveRequestRepository.save(request);
         recordAudit(request, hr, LeaveAuditAction.HR_REJECTED, from, LeaveStatus.REJECTED, note.trim());
+        notificationService.notify(
+                request.getEmployee(),
+                "Leave rejected by HR",
+                "Request #" + request.getId() + " was rejected: " + note.trim(),
+                request
+        );
+        return toResponse(request);
+    }
+
+    private LeaveRequestResponse cancelApprovedBeforeStart(LeaveRequest request, AppUser employee) {
+        if (!request.getFromDate().isAfter(LocalDate.now())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Approved leave can only be cancelled before it starts");
+        }
+
+        int days = safeDuration(request);
+        LeaveStatus from = request.getStatus();
+        request.setStatus(LeaveStatus.CANCELLED);
+        request.setDecidedBy(employee);
+        request.setDecidedAt(LocalDateTime.now());
+        request.setDecisionNote("Cancelled by employee before start");
+        leaveRequestRepository.save(request);
+
+        if (affectsAnnualBalance(request.getLeaveType()) && days > 0) {
+            employee.setAnnualBalance(employee.getAnnualBalance() + days);
+            userRepository.save(employee);
+            recordAudit(request, employee, LeaveAuditAction.BALANCE_RESTORED, from, LeaveStatus.CANCELLED,
+                    "Restored " + days + " working day(s)");
+        }
+        recordAudit(request, employee, LeaveAuditAction.CANCELLED, from, LeaveStatus.CANCELLED,
+                "Approved leave cancelled before start");
+
+        if (employee.getManager() != null) {
+            notificationService.notify(
+                    employee.getManager(),
+                    "Approved leave cancelled",
+                    employee.getFullName() + " cancelled approved leave #" + request.getId()
+                            + " and balance was restored",
+                    request
+            );
+        }
         return toResponse(request);
     }
 
@@ -285,7 +440,6 @@ public class LeaveService {
                 request.getLeaveType(), request.getFromDate(), request.getToDate());
 
         if (affectsAnnualBalance(request.getLeaveType())) {
-            // Reservation already held against available; deduct from stored remaining balance.
             if (employee.getAnnualBalance() < days) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Insufficient annual leave balance");
             }
@@ -304,6 +458,12 @@ public class LeaveService {
                 ? "Approved; deducted " + days + " working day(s)"
                 : note.trim() + " | deducted " + days + " working day(s)";
         recordAudit(request, decidedBy, action, from, LeaveStatus.APPROVED, auditComment);
+        notificationService.notify(
+                employee,
+                "Leave approved",
+                "Request #" + request.getId() + " was approved",
+                request
+        );
         return toResponse(request);
     }
 

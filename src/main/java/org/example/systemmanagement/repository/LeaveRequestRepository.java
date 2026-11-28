@@ -3,6 +3,7 @@ package org.example.systemmanagement.repository;
 import org.example.systemmanagement.domain.LeaveRequest;
 import org.example.systemmanagement.domain.LeaveStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -11,7 +12,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long> {
+public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long>, JpaSpecificationExecutor<LeaveRequest> {
 
     List<LeaveRequest> findByEmployeeIdOrderByCreatedAtDesc(Long employeeId);
 
@@ -75,4 +76,21 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
             @Param("fromDate") LocalDate fromDate,
             @Param("toDate") LocalDate toDate
     );
+
+    @Query("""
+            select lr from LeaveRequest lr
+            join fetch lr.employee e
+            where e.manager.id = :managerId
+              and lr.status in :statuses
+              and lr.fromDate <= :toDate
+              and lr.toDate >= :fromDate
+            order by lr.fromDate asc, e.fullName asc
+            """)
+    List<LeaveRequest> findTeamCalendar(
+            @Param("managerId") Long managerId,
+            @Param("statuses") Collection<LeaveStatus> statuses,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
+
 }

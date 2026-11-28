@@ -7,5 +7,10 @@ public record LoginResponse(
         String username,
         String fullName,
         String role,
-        int annualBalance
+        int annualBalance,
+        String email,
+        String department,
+        String theme,
+        String avatarKey,
+        String avatarColor
 ) {}

@@ -7,5 +7,8 @@ public record UserProfileResponse(
         String role,
         int annualBalance,
         String department,
-        String email
+        String email,
+        String theme,
+        String avatarKey,
+        String avatarColor
 ) {}
