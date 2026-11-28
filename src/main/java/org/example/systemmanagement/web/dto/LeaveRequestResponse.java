@@ -19,12 +19,14 @@ public record LeaveRequestResponse(
         LocalTime toTime,
         String reason,
         LeaveStatus status,
+        int durationDays,
         LocalDateTime createdAt,
         Long decidedById,
         String decidedByName,
-        String decisionNote
+        String decisionNote,
+        LocalDateTime decidedAt
 ) {
-    public static LeaveRequestResponse from(LeaveRequest request) {
+    public static LeaveRequestResponse from(LeaveRequest request, int durationDays) {
         return new LeaveRequestResponse(
                 request.getId(),
                 request.getEmployee().getId(),
@@ -36,10 +38,12 @@ public record LeaveRequestResponse(
                 request.getToTime(),
                 request.getReason(),
                 request.getStatus(),
+                durationDays,
                 request.getCreatedAt(),
                 request.getDecidedBy() != null ? request.getDecidedBy().getId() : null,
                 request.getDecidedBy() != null ? request.getDecidedBy().getFullName() : null,
-                request.getDecisionNote()
+                request.getDecisionNote(),
+                request.getDecidedAt()
         );
     }
 }

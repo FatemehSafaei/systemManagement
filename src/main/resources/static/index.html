@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8" />
@@ -7,61 +7,103 @@
   <link rel="stylesheet" href="/css/app.css" />
 </head>
 <body>
+  <div id="toast" class="toast hidden"></div>
   <div class="page">
     <header class="top">
-      <h1>سامانه مدیریت مرخصی</h1>
+      <div>
+        <p class="eyebrow">Leave Management</p>
+        <h1>سامانه مدیریت مرخصی</h1>
+      </div>
       <div id="userBar" class="user-bar hidden">
         <span id="userLabel"></span>
-        <button id="logoutBtn" type="button">خروج</button>
+        <button id="logoutBtn" type="button" class="ghost">خروج</button>
       </div>
     </header>
 
-    <section id="loginView" class="card">
-      <h2>ورود</h2>
+    <section id="loginView" class="card login-card">
+      <h2>ورود به سامانه</h2>
       <form id="loginForm">
         <label>نام کاربری<input name="username" required autocomplete="username" /></label>
         <label>رمز عبور<input name="password" type="password" required autocomplete="current-password" /></label>
         <button type="submit">ورود</button>
       </form>
-      <p class="hint">کاربران موجود: emp01 / manager01 / hr01 / admin — رمز: Password123!</p>
+      <p class="hint">emp01 / manager01 / hr01 / admin — رمز: Password123!</p>
       <p id="loginError" class="error"></p>
     </section>
 
     <section id="appView" class="hidden">
-      <div class="grid">
-        <div class="card">
-          <h2>مانده مرخصی سالانه</h2>
-          <p id="balanceValue" class="balance">—</p>
+      <div id="employeeDash" class="hidden">
+        <div class="stat-grid">
+          <article class="stat-card available"><h3>مانده قابل استفاده</h3><p id="statAvailable">0</p></article>
+          <article class="stat-card pending"><h3>رزرو شده (در انتظار)</h3><p id="statPending">0</p></article>
+          <article class="stat-card used"><h3>مصرف‌شده (تأییدشده)</h3><p id="statUsed">0</p></article>
+          <article class="stat-card count"><h3>درخواست‌های باز</h3><p id="statOpen">0</p></article>
         </div>
-        <div class="card" id="employeePanel">
-          <h2>ثبت درخواست</h2>
-          <form id="leaveForm">
-            <label>نوع
-              <select name="leaveType">
-                <option value="ANNUAL">استحقاقی</option>
-                <option value="HALF_DAY">نیم‌روز</option>
-                <option value="HOURLY">ساعتی</option>
-                <option value="SICK">استعلاجی</option>
-                <option value="UNPAID">بدون حقوق</option>
-              </select>
-            </label>
-            <label>از تاریخ<input name="fromDate" type="date" required /></label>
-            <label>تا تاریخ<input name="toDate" type="date" required /></label>
-            <label>از ساعت<input name="fromTime" type="time" /></label>
-            <label>تا ساعت<input name="toTime" type="time" /></label>
-            <label>دلیل<textarea name="reason" rows="2"></textarea></label>
-            <button type="submit">ارسال</button>
-          </form>
-          <p id="leaveMsg" class="msg"></p>
+        <div class="toolbar">
+          <button id="openLeaveModalBtn" type="button">درخواست مرخصی</button>
+        </div>
+      </div>
+
+      <div id="managerDash" class="hidden">
+        <div class="card">
+          <h2>تأییدهای در انتظار</h2>
+          <p class="hint">هم‌پوشانی مرخصی تیم زیر هر درخواست نمایش داده می‌شود.</p>
         </div>
       </div>
 
       <div class="card">
-        <h2 id="listTitle">درخواست‌های من</h2>
+        <h2 id="listTitle">درخواست‌ها</h2>
         <div id="requestList" class="list"></div>
       </div>
     </section>
   </div>
+
+  <div id="leaveModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>ثبت درخواست مرخصی</h2>
+        <button type="button" class="ghost" id="closeLeaveModalBtn">بستن</button>
+      </div>
+      <form id="leaveForm">
+        <label>نوع
+          <select name="leaveType" id="leaveType">
+            <option value="ANNUAL">استحقاقی</option>
+            <option value="HALF_DAY">نیم‌روز</option>
+            <option value="HOURLY">ساعتی</option>
+            <option value="SICK">استعلاجی</option>
+            <option value="UNPAID">بدون حقوق</option>
+          </select>
+        </label>
+        <div class="row-2">
+          <label>از تاریخ<input name="fromDate" id="fromDate" type="date" required /></label>
+          <label>تا تاریخ<input name="toDate" id="toDate" type="date" required /></label>
+        </div>
+        <p class="hint">روزهای کاری محاسبه‌شده: <strong id="daysPreview">0</strong></p>
+        <div class="row-2" id="timeRow">
+          <label>از ساعت<input name="fromTime" type="time" /></label>
+          <label>تا ساعت<input name="toTime" type="time" /></label>
+        </div>
+        <label>دلیل<textarea name="reason" rows="3" placeholder="اختیاری"></textarea></label>
+        <button type="submit">ارسال درخواست</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="rejectModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>رد درخواست</h2>
+        <button type="button" class="ghost" id="closeRejectModalBtn">بستن</button>
+      </div>
+      <form id="rejectForm">
+        <input type="hidden" id="rejectRequestId" />
+        <input type="hidden" id="rejectKind" />
+        <label>دلیل رد (الزامی)<textarea id="rejectComment" rows="3" required></textarea></label>
+        <button type="submit" class="danger">ثبت رد</button>
+      </form>
+    </div>
+  </div>
+
   <script src="/js/app.js"></script>
 </body>
 </html>

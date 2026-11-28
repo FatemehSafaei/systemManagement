@@ -6,6 +6,7 @@ import org.example.systemmanagement.repository.AppUserRepository;
 import org.example.systemmanagement.security.UserPrincipal;
 import org.example.systemmanagement.service.LeaveService;
 import org.example.systemmanagement.web.dto.DecisionRequest;
+import org.example.systemmanagement.web.dto.LeaveAuditEventResponse;
 import org.example.systemmanagement.web.dto.LeaveRequestResponse;
 import org.example.systemmanagement.web.dto.SubmitLeaveRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -33,8 +34,10 @@ public class LeaveRequestController {
 
     @PostMapping
     @PreAuthorize("hasRole('EMPLOYEE')")
-    public LeaveRequestResponse submit(@AuthenticationPrincipal UserPrincipal principal,
-                                       @Valid @RequestBody SubmitLeaveRequest request) {
+    public LeaveRequestResponse submit(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody SubmitLeaveRequest request
+    ) {
         return leaveService.submit(principal.getId(), request);
     }
 
@@ -57,8 +60,24 @@ public class LeaveRequestController {
 
     @GetMapping("/{id}")
     public LeaveRequestResponse get(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
-        AppUser actor = userRepository.findById(principal.getId()).orElseThrow();
-        return leaveService.getById(id, actor);
+        return leaveService.getById(id, requireUser(principal.getId()));
+    }
+
+    @GetMapping("/{id}/audit")
+    public List<LeaveAuditEventResponse> audit(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id
+    ) {
+        return leaveService.auditTrail(id, requireUser(principal.getId()));
+    }
+
+    @GetMapping("/{id}/team-overlaps")
+    @PreAuthorize("hasRole('MANAGER')")
+    public List<LeaveRequestResponse> teamOverlaps(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id
+    ) {
+        return leaveService.teamOverlapsForRequest(principal.getId(), id);
     }
 
     @PostMapping("/{id}/cancel")
@@ -69,33 +88,45 @@ public class LeaveRequestController {
 
     @PostMapping("/{id}/manager/approve")
     @PreAuthorize("hasRole('MANAGER')")
-    public LeaveRequestResponse managerApprove(@AuthenticationPrincipal UserPrincipal principal,
-                                               @PathVariable Long id,
-                                               @RequestBody(required = false) DecisionRequest body) {
+    public LeaveRequestResponse managerApprove(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            @RequestBody(required = false) DecisionRequest body
+    ) {
         return leaveService.approveByManager(id, principal.getId(), body != null ? body.comment() : null);
     }
 
     @PostMapping("/{id}/manager/reject")
     @PreAuthorize("hasRole('MANAGER')")
-    public LeaveRequestResponse managerReject(@AuthenticationPrincipal UserPrincipal principal,
-                                              @PathVariable Long id,
-                                              @RequestBody(required = false) DecisionRequest body) {
+    public LeaveRequestResponse managerReject(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            @RequestBody(required = false) DecisionRequest body
+    ) {
         return leaveService.rejectByManager(id, principal.getId(), body != null ? body.comment() : null);
     }
 
     @PostMapping("/{id}/hr/approve")
     @PreAuthorize("hasRole('HR')")
-    public LeaveRequestResponse hrApprove(@AuthenticationPrincipal UserPrincipal principal,
-                                          @PathVariable Long id,
-                                          @RequestBody(required = false) DecisionRequest body) {
+    public LeaveRequestResponse hrApprove(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            @RequestBody(required = false) DecisionRequest body
+    ) {
         return leaveService.approveByHr(id, principal.getId(), body != null ? body.comment() : null);
     }
 
     @PostMapping("/{id}/hr/reject")
     @PreAuthorize("hasRole('HR')")
-    public LeaveRequestResponse hrReject(@AuthenticationPrincipal UserPrincipal principal,
-                                         @PathVariable Long id,
-                                         @RequestBody(required = false) DecisionRequest body) {
+    public LeaveRequestResponse hrReject(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            @RequestBody(required = false) DecisionRequest body
+    ) {
         return leaveService.rejectByHr(id, principal.getId(), body != null ? body.comment() : null);
+    }
+
+    private AppUser requireUser(Long id) {
+        return userRepository.findById(id).orElseThrow();
     }
 }

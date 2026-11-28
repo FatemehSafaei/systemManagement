@@ -1,0 +1,11 @@
+package org.example.systemmanagement.domain;
+
+public enum LeaveAuditAction {
+    SUBMITTED,
+    CANCELLED,
+    MANAGER_APPROVED,
+    MANAGER_REJECTED,
+    HR_APPROVED,
+    HR_REJECTED,
+    APPROVED
+}

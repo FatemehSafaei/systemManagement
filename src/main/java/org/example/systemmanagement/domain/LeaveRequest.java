@@ -61,6 +61,9 @@ public class LeaveRequest {
     @Column(name = "decision_note", length = 500)
     private String decisionNote;
 
+    @Column(name = "decided_at")
+    private LocalDateTime decidedAt;
+
     public Long getId() { return id; }
     public AppUser getEmployee() { return employee; }
     public void setEmployee(AppUser employee) { this.employee = employee; }
@@ -84,4 +87,6 @@ public class LeaveRequest {
     public void setDecidedBy(AppUser decidedBy) { this.decidedBy = decidedBy; }
     public String getDecisionNote() { return decisionNote; }
     public void setDecisionNote(String decisionNote) { this.decisionNote = decisionNote; }
+    public LocalDateTime getDecidedAt() { return decidedAt; }
+    public void setDecidedAt(LocalDateTime decidedAt) { this.decidedAt = decidedAt; }
 }

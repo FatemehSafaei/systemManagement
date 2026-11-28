@@ -1,37 +1,95 @@
 package org.example.systemmanagement.service;
 
 import org.example.systemmanagement.domain.AppUser;
+import org.example.systemmanagement.domain.LeaveAuditAction;
+import org.example.systemmanagement.domain.LeaveAuditEvent;
 import org.example.systemmanagement.domain.LeaveRequest;
 import org.example.systemmanagement.domain.LeaveStatus;
 import org.example.systemmanagement.domain.LeaveType;
 import org.example.systemmanagement.domain.UserRole;
 import org.example.systemmanagement.exception.ApiException;
 import org.example.systemmanagement.repository.AppUserRepository;
+import org.example.systemmanagement.repository.LeaveAuditEventRepository;
 import org.example.systemmanagement.repository.LeaveRequestRepository;
+import org.example.systemmanagement.web.dto.BalanceSummaryResponse;
+import org.example.systemmanagement.web.dto.LeaveAuditEventResponse;
 import org.example.systemmanagement.web.dto.LeaveRequestResponse;
 import org.example.systemmanagement.web.dto.SubmitLeaveRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.temporal.ChronoUnit;
+import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class LeaveService {
 
+    private static final Set<LeaveStatus> ACTIVE_STATUSES = EnumSet.of(
+            LeaveStatus.PENDING_MANAGER,
+            LeaveStatus.PENDING_HR,
+            LeaveStatus.APPROVED
+    );
+
+    private static final Set<LeaveStatus> PENDING_STATUSES = EnumSet.of(
+            LeaveStatus.PENDING_MANAGER,
+            LeaveStatus.PENDING_HR
+    );
+
     private final LeaveRequestRepository leaveRequestRepository;
     private final AppUserRepository userRepository;
+    private final LeaveAuditEventRepository auditEventRepository;
+    private final WorkingDaysCalculator workingDaysCalculator;
 
-    public LeaveService(LeaveRequestRepository leaveRequestRepository, AppUserRepository userRepository) {
+    public LeaveService(
+            LeaveRequestRepository leaveRequestRepository,
+            AppUserRepository userRepository,
+            LeaveAuditEventRepository auditEventRepository,
+            WorkingDaysCalculator workingDaysCalculator
+    ) {
         this.leaveRequestRepository = leaveRequestRepository;
         this.userRepository = userRepository;
+        this.auditEventRepository = auditEventRepository;
+        this.workingDaysCalculator = workingDaysCalculator;
+    }
+
+    @Transactional(readOnly = true)
+    public BalanceSummaryResponse balanceSummary(Long employeeId) {
+        AppUser employee = requireUser(employeeId);
+        List<LeaveRequest> all = leaveRequestRepository.findByEmployeeIdOrderByCreatedAtDesc(employeeId);
+
+        int pendingReserved = all.stream()
+                .filter(r -> PENDING_STATUSES.contains(r.getStatus()))
+                .filter(r -> affectsAnnualBalance(r.getLeaveType()))
+                .mapToInt(this::safeDuration)
+                .sum();
+
+        int usedApproved = all.stream()
+                .filter(r -> r.getStatus() == LeaveStatus.APPROVED)
+                .filter(r -> affectsAnnualBalance(r.getLeaveType()))
+                .mapToInt(this::safeDuration)
+                .sum();
+
+        long pendingCount = all.stream()
+                .filter(r -> PENDING_STATUSES.contains(r.getStatus()))
+                .count();
+
+        int available = employee.getAnnualBalance() - pendingReserved;
+        return new BalanceSummaryResponse(
+                employee.getAnnualBalance(),
+                pendingReserved,
+                Math.max(available, 0),
+                usedApproved,
+                (int) pendingCount
+        );
     }
 
     @Transactional(readOnly = true)
     public List<LeaveRequestResponse> myRequests(Long employeeId) {
         return leaveRequestRepository.findByEmployeeIdOrderByCreatedAtDesc(employeeId).stream()
-                .map(LeaveRequestResponse::from)
+                .map(this::toResponse)
                 .toList();
     }
 
@@ -39,21 +97,41 @@ public class LeaveService {
     public LeaveRequestResponse getById(Long requestId, AppUser actor) {
         LeaveRequest request = requireRequest(requestId);
         assertCanView(request, actor);
-        return LeaveRequestResponse.from(request);
+        return toResponse(request);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LeaveAuditEventResponse> auditTrail(Long requestId, AppUser actor) {
+        LeaveRequest request = requireRequest(requestId);
+        assertCanView(request, actor);
+        return auditEventRepository.findByLeaveRequestIdOrderByCreatedAtAsc(requestId).stream()
+                .map(LeaveAuditEventResponse::from)
+                .toList();
     }
 
     @Transactional
     public LeaveRequestResponse submit(Long employeeId, SubmitLeaveRequest dto) {
-        AppUser employee = userRepository.findById(employeeId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
-
+        AppUser employee = requireUser(employeeId);
         validateDates(dto);
-        int days = calculateDeductDays(dto.leaveType(), dto.fromDate(), dto.toDate());
-        if (affectsAnnualBalance(dto.leaveType()) && employee.getAnnualBalance() < days) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Insufficient annual leave balance");
-        }
+
         if (employee.getManager() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Employee has no manager assigned");
+        }
+
+        if (leaveRequestRepository.existsOverlapping(employeeId, ACTIVE_STATUSES, dto.fromDate(), dto.toDate())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Request overlaps an existing leave request");
+        }
+
+        int days = workingDaysCalculator.calculateChargeableDays(dto.leaveType(), dto.fromDate(), dto.toDate());
+        if (affectsAnnualBalance(dto.leaveType())) {
+            int reserved = pendingReservedDays(employeeId);
+            int available = employee.getAnnualBalance() - reserved;
+            if (available < days) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Insufficient available balance. Available=" + available + ", requested=" + days
+                );
+            }
         }
 
         LeaveRequest request = new LeaveRequest();
@@ -65,7 +143,11 @@ public class LeaveService {
         request.setToTime(dto.toTime());
         request.setReason(dto.reason());
         request.setStatus(LeaveStatus.PENDING_MANAGER);
-        return LeaveRequestResponse.from(leaveRequestRepository.save(request));
+        request = leaveRequestRepository.save(request);
+
+        recordAudit(request, employee, LeaveAuditAction.SUBMITTED, null, LeaveStatus.PENDING_MANAGER,
+                "Reserved " + days + " working day(s)");
+        return toResponse(request);
     }
 
     @Transactional
@@ -74,24 +156,43 @@ public class LeaveService {
         if (!request.getEmployee().getId().equals(employeeId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Not allowed to cancel this request");
         }
-        if (request.getStatus() != LeaveStatus.PENDING_MANAGER && request.getStatus() != LeaveStatus.PENDING_HR) {
+        if (!PENDING_STATUSES.contains(request.getStatus())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending requests can be cancelled");
         }
+        LeaveStatus from = request.getStatus();
         request.setStatus(LeaveStatus.CANCELLED);
-        return LeaveRequestResponse.from(leaveRequestRepository.save(request));
+        leaveRequestRepository.save(request);
+        recordAudit(request, request.getEmployee(), LeaveAuditAction.CANCELLED, from, LeaveStatus.CANCELLED,
+                "Reservation released");
+        return toResponse(request);
     }
 
     @Transactional(readOnly = true)
     public List<LeaveRequestResponse> pendingForManager(Long managerId) {
         return leaveRequestRepository.findPendingForManager(managerId, LeaveStatus.PENDING_MANAGER).stream()
-                .map(LeaveRequestResponse::from)
+                .map(this::toResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public List<LeaveRequestResponse> pendingForHr() {
         return leaveRequestRepository.findByStatus(LeaveStatus.PENDING_HR).stream()
-                .map(LeaveRequestResponse::from)
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<LeaveRequestResponse> teamOverlapsForRequest(Long managerId, Long requestId) {
+        LeaveRequest request = requireRequest(requestId);
+        assertManagerOwnsRequest(request, requireUser(managerId));
+        return leaveRequestRepository.findTeamOverlaps(
+                        managerId,
+                        ACTIVE_STATUSES,
+                        request.getFromDate(),
+                        request.getToDate()
+                ).stream()
+                .filter(r -> !r.getId().equals(requestId))
+                .map(this::toResponse)
                 .toList();
     }
 
@@ -103,13 +204,18 @@ public class LeaveService {
         if (request.getStatus() != LeaveStatus.PENDING_MANAGER) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Request is not pending manager approval");
         }
+
+        LeaveStatus from = request.getStatus();
         if (request.getLeaveType() == LeaveType.SICK || request.getLeaveType() == LeaveType.UNPAID) {
             request.setStatus(LeaveStatus.PENDING_HR);
             request.setDecisionNote(note);
             request.setDecidedBy(manager);
-            return LeaveRequestResponse.from(leaveRequestRepository.save(request));
+            request.setDecidedAt(LocalDateTime.now());
+            leaveRequestRepository.save(request);
+            recordAudit(request, manager, LeaveAuditAction.MANAGER_APPROVED, from, LeaveStatus.PENDING_HR, note);
+            return toResponse(request);
         }
-        return finalizeApproved(request, manager, note);
+        return finalizeApproved(request, manager, note, LeaveAuditAction.MANAGER_APPROVED, from);
     }
 
     @Transactional
@@ -120,13 +226,16 @@ public class LeaveService {
         if (request.getStatus() != LeaveStatus.PENDING_MANAGER) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Request is not pending manager approval");
         }
-        if (note == null || note.isBlank()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Rejection reason is required");
-        }
+        requireRejectionReason(note);
+
+        LeaveStatus from = request.getStatus();
         request.setStatus(LeaveStatus.REJECTED);
         request.setDecidedBy(manager);
         request.setDecisionNote(note.trim());
-        return LeaveRequestResponse.from(leaveRequestRepository.save(request));
+        request.setDecidedAt(LocalDateTime.now());
+        leaveRequestRepository.save(request);
+        recordAudit(request, manager, LeaveAuditAction.MANAGER_REJECTED, from, LeaveStatus.REJECTED, note.trim());
+        return toResponse(request);
     }
 
     @Transactional
@@ -139,7 +248,7 @@ public class LeaveService {
         if (request.getStatus() != LeaveStatus.PENDING_HR) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Request is not in HR queue");
         }
-        return finalizeApproved(request, hr, note);
+        return finalizeApproved(request, hr, note, LeaveAuditAction.HR_APPROVED, LeaveStatus.PENDING_HR);
     }
 
     @Transactional
@@ -152,31 +261,95 @@ public class LeaveService {
         if (request.getStatus() != LeaveStatus.PENDING_HR) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Request is not in HR queue");
         }
-        if (note == null || note.isBlank()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Rejection reason is required");
-        }
+        requireRejectionReason(note);
+
+        LeaveStatus from = request.getStatus();
         request.setStatus(LeaveStatus.REJECTED);
         request.setDecidedBy(hr);
         request.setDecisionNote(note.trim());
-        return LeaveRequestResponse.from(leaveRequestRepository.save(request));
+        request.setDecidedAt(LocalDateTime.now());
+        leaveRequestRepository.save(request);
+        recordAudit(request, hr, LeaveAuditAction.HR_REJECTED, from, LeaveStatus.REJECTED, note.trim());
+        return toResponse(request);
     }
 
-    private LeaveRequestResponse finalizeApproved(LeaveRequest request, AppUser decidedBy, String note) {
+    private LeaveRequestResponse finalizeApproved(
+            LeaveRequest request,
+            AppUser decidedBy,
+            String note,
+            LeaveAuditAction action,
+            LeaveStatus from
+    ) {
         AppUser employee = request.getEmployee();
-        int days = calculateDeductDays(request.getLeaveType(), request.getFromDate(), request.getToDate());
+        int days = workingDaysCalculator.calculateChargeableDays(
+                request.getLeaveType(), request.getFromDate(), request.getToDate());
+
         if (affectsAnnualBalance(request.getLeaveType())) {
+            // Reservation already held against available; deduct from stored remaining balance.
             if (employee.getAnnualBalance() < days) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Insufficient annual leave balance");
             }
             employee.setAnnualBalance(employee.getAnnualBalance() - days);
             userRepository.save(employee);
         }
+
         request.setStatus(LeaveStatus.APPROVED);
         request.setDecidedBy(decidedBy);
+        request.setDecidedAt(LocalDateTime.now());
         if (note != null && !note.isBlank()) {
             request.setDecisionNote(note.trim());
         }
-        return LeaveRequestResponse.from(leaveRequestRepository.save(request));
+        leaveRequestRepository.save(request);
+        String auditComment = (note == null || note.isBlank())
+                ? "Approved; deducted " + days + " working day(s)"
+                : note.trim() + " | deducted " + days + " working day(s)";
+        recordAudit(request, decidedBy, action, from, LeaveStatus.APPROVED, auditComment);
+        return toResponse(request);
+    }
+
+    private int pendingReservedDays(Long employeeId) {
+        return leaveRequestRepository.findByEmployeeIdAndStatusIn(employeeId, PENDING_STATUSES).stream()
+                .filter(r -> affectsAnnualBalance(r.getLeaveType()))
+                .mapToInt(this::safeDuration)
+                .sum();
+    }
+
+    private int safeDuration(LeaveRequest request) {
+        try {
+            return workingDaysCalculator.calculateChargeableDays(
+                    request.getLeaveType(), request.getFromDate(), request.getToDate());
+        } catch (ApiException ex) {
+            return 0;
+        }
+    }
+
+    private LeaveRequestResponse toResponse(LeaveRequest request) {
+        return LeaveRequestResponse.from(request, safeDuration(request));
+    }
+
+    private void recordAudit(
+            LeaveRequest request,
+            AppUser actor,
+            LeaveAuditAction action,
+            LeaveStatus from,
+            LeaveStatus to,
+            String comment
+    ) {
+        LeaveAuditEvent event = new LeaveAuditEvent();
+        event.setLeaveRequest(request);
+        event.setActor(actor);
+        event.setAction(action);
+        event.setFromStatus(from);
+        event.setToStatus(to);
+        event.setComment(comment);
+        event.setCreatedAt(LocalDateTime.now());
+        auditEventRepository.save(event);
+    }
+
+    private void requireRejectionReason(String note) {
+        if (note == null || note.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Rejection reason is required");
+        }
     }
 
     private void assertManagerOwnsRequest(LeaveRequest request, AppUser manager) {
@@ -215,7 +388,7 @@ public class LeaveService {
 
     private void validateDates(SubmitLeaveRequest dto) {
         if (dto.toDate().isBefore(dto.fromDate())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "End date cannot be before start date");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "End date must be on or after start date");
         }
         if (dto.leaveType() == LeaveType.HOURLY) {
             if (dto.fromTime() == null || dto.toTime() == null) {
@@ -229,13 +402,5 @@ public class LeaveService {
 
     private boolean affectsAnnualBalance(LeaveType type) {
         return type == LeaveType.ANNUAL || type == LeaveType.HALF_DAY || type == LeaveType.HOURLY;
-    }
-
-    private int calculateDeductDays(LeaveType type, java.time.LocalDate from, java.time.LocalDate to) {
-        return switch (type) {
-            case ANNUAL -> (int) ChronoUnit.DAYS.between(from, to) + 1;
-            case HALF_DAY -> 1;
-            case HOURLY, SICK, UNPAID -> 0;
-        };
     }
 }
