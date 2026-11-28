@@ -9,5 +9,4 @@ class SystemManagementApplicationTests {
     @Test
     void contextLoads() {
     }
-
 }

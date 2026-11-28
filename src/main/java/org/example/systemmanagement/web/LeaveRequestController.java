@@ -1,0 +1,101 @@
+package org.example.systemmanagement.web;
+
+import jakarta.validation.Valid;
+import org.example.systemmanagement.domain.AppUser;
+import org.example.systemmanagement.repository.AppUserRepository;
+import org.example.systemmanagement.security.UserPrincipal;
+import org.example.systemmanagement.service.LeaveService;
+import org.example.systemmanagement.web.dto.DecisionRequest;
+import org.example.systemmanagement.web.dto.LeaveRequestResponse;
+import org.example.systemmanagement.web.dto.SubmitLeaveRequest;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/leave-requests")
+public class LeaveRequestController {
+
+    private final LeaveService leaveService;
+    private final AppUserRepository userRepository;
+
+    public LeaveRequestController(LeaveService leaveService, AppUserRepository userRepository) {
+        this.leaveService = leaveService;
+        this.userRepository = userRepository;
+    }
+
+    @PostMapping
+    @PreAuthorize("hasRole('EMPLOYEE')")
+    public LeaveRequestResponse submit(@AuthenticationPrincipal UserPrincipal principal,
+                                       @Valid @RequestBody SubmitLeaveRequest request) {
+        return leaveService.submit(principal.getId(), request);
+    }
+
+    @GetMapping("/mine")
+    public List<LeaveRequestResponse> mine(@AuthenticationPrincipal UserPrincipal principal) {
+        return leaveService.myRequests(principal.getId());
+    }
+
+    @GetMapping("/pending/manager")
+    @PreAuthorize("hasRole('MANAGER')")
+    public List<LeaveRequestResponse> pendingManager(@AuthenticationPrincipal UserPrincipal principal) {
+        return leaveService.pendingForManager(principal.getId());
+    }
+
+    @GetMapping("/pending/hr")
+    @PreAuthorize("hasRole('HR')")
+    public List<LeaveRequestResponse> pendingHr() {
+        return leaveService.pendingForHr();
+    }
+
+    @GetMapping("/{id}")
+    public LeaveRequestResponse get(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
+        AppUser actor = userRepository.findById(principal.getId()).orElseThrow();
+        return leaveService.getById(id, actor);
+    }
+
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasRole('EMPLOYEE')")
+    public LeaveRequestResponse cancel(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
+        return leaveService.cancel(id, principal.getId());
+    }
+
+    @PostMapping("/{id}/manager/approve")
+    @PreAuthorize("hasRole('MANAGER')")
+    public LeaveRequestResponse managerApprove(@AuthenticationPrincipal UserPrincipal principal,
+                                               @PathVariable Long id,
+                                               @RequestBody(required = false) DecisionRequest body) {
+        return leaveService.approveByManager(id, principal.getId(), body != null ? body.comment() : null);
+    }
+
+    @PostMapping("/{id}/manager/reject")
+    @PreAuthorize("hasRole('MANAGER')")
+    public LeaveRequestResponse managerReject(@AuthenticationPrincipal UserPrincipal principal,
+                                              @PathVariable Long id,
+                                              @RequestBody(required = false) DecisionRequest body) {
+        return leaveService.rejectByManager(id, principal.getId(), body != null ? body.comment() : null);
+    }
+
+    @PostMapping("/{id}/hr/approve")
+    @PreAuthorize("hasRole('HR')")
+    public LeaveRequestResponse hrApprove(@AuthenticationPrincipal UserPrincipal principal,
+                                          @PathVariable Long id,
+                                          @RequestBody(required = false) DecisionRequest body) {
+        return leaveService.approveByHr(id, principal.getId(), body != null ? body.comment() : null);
+    }
+
+    @PostMapping("/{id}/hr/reject")
+    @PreAuthorize("hasRole('HR')")
+    public LeaveRequestResponse hrReject(@AuthenticationPrincipal UserPrincipal principal,
+                                         @PathVariable Long id,
+                                         @RequestBody(required = false) DecisionRequest body) {
+        return leaveService.rejectByHr(id, principal.getId(), body != null ? body.comment() : null);
+    }
+}
